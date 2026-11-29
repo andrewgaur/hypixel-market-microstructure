@@ -69,6 +69,18 @@ RAW_DIR.mkdir(exist_ok = True)
 
 CSV_FILENAME = DATA_DIR / "kalshi_quotes_utc.csv"
 
+# the CSV from the collector must contain these fields.
+# helps with finding errors here instead of in failed calculations later
+REQUIRED_COLUMNS = ([
+    'Timestamp',
+    'Ticker',
+    'Top_Bid',
+    'Top_Ask',
+    'Bid_Volume',           # volumes for kalshi data are resting values @ best price
+    'Ask_Volume',           # volume 'naming' is residual from bazaar data
+    'Seconds_Since_Fetch,'
+])
+
 # create csv file w/ headers
 # mode = write to make new file
 
@@ -80,14 +92,7 @@ if not os.path.exists(CSV_FILENAME):
     
     with open(CSV_FILENAME, mode = 'w', newline='') as file:
         writer = csv.writer(file)
-        writer.writerow(['Timestamp',
-                         'Ticker',
-                         'Top_Bid',
-                         'Top_Ask',
-                         'Bid_Volume',
-                         'Ask_Volume',
-                         'Seconds_Since_Fetch'
-                         ])
+    writer.writerow(REQUIRED_COLUMNS)
     print("created new csv file")
 else:
     #does exist, do nothing
