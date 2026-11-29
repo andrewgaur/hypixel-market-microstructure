@@ -3,8 +3,6 @@ from __future__ import annotations
 # while the file starts
 
 # standard library tools
-import argparse
-import hashlib
 import json
 import math
 import shutil
@@ -14,10 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-"""
-PUT THIS IN C++ LATER ??
-"""
-
+from analysis_start import parse_arguments, sha256
 
 # from scipy import stats # unused? forget why I needed this for something initially
 # import os
@@ -27,68 +22,13 @@ PUT THIS IN C++ LATER ??
 # helps with finding errors here instead of in failed calculations later
 REQUIRED_COLUMNS = (
     "Timestamp",
-    "Item",             # Item will temporarily hold a Kalshi market ticker
+    "Ticker",
     "Top_Bid",
     "Top_Ask",
     "Bid_Volume",       # volumes will actually be resting quantity @ best price
     "Ask_Volume",       # volume name is residual from bazaar API usage
     "Seconds_Since_Fetch"
 )
-
-
-
-def parse_arguments() -> argparse.Namespace:
-    # read the user's choices from the command line
-    # argparse converts text (ie --gap-seconds 90) into named python values
-    # keeping the few important assumptions visible makes a run easier to
-    # repeat and explain
-
-
-    parser = argparse.ArgumentParser(
-        description = __doc__,
-        formatter_class = argparse.RawDescriptionHelpFormatter
-        )
-
-    parser.add_argument("--input", type = Path, 
-        help = "collector CSV; required unless --self-test is used")
-    
-    parser.add_argument("--output", type=Path, default=Path("simple-ofi-run"), 
-        help="new folder for this run")
-    
-    parser.add_argument("--overwrite", action="store_true", 
-        help="replace an existing output folder")
-    
-    parser.add_argument("--self-test", action="store_true", 
-        help="run small known-answer checks and exit")
-    
-    parser.add_argument("--gap-seconds", type=float, default=90, 
-        help="a longer interval starts a new segment")
-    
-    parser.add_argument("--horizon-minutes", type=float, default=1, 
-        help="how far ahead the target looks")
-    
-    parser.add_argument("--tolerance-seconds", type=float, default=30, 
-        help="how late a future quote may be")
-    
-    parser.add_argument("--train-fraction", type=float, default=0.70, 
-        help="earlier fraction used for training")
-
-    
-    # credit codex for this too I wouldn't have thought of these i can't lie
-    return parser.parse_args()
-
-
-# give the frozen input file a reproducible fingerprint
-# reads the file in small chunks and update a SHA-256 digest 
-# if even one byte changes, the hash almost certainly changes
-# can then identify exactly which dataset produced the result
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024*1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 
@@ -158,15 +98,15 @@ def audit_segment_and_add_ofi(raw: pd.DataFrame,
 
     data["Source_Row"] = np.arange(2, len(data) + 2)
     data["Timestamp"] = pd.to_datetime(data["Timestamp"], utc=True, errors="coerce")
-    data["Item"] = data["Item"].astype("string").str.strip()
+    data["Ticker"] = data["Ticker"].astype("string").str.strip()
 
     for column in REQUIRED_COLUMNS[2:]:
         data[column] = pd.to_numeric(data[column], errors="coerce")
 
-    data = data.sort_values(["Item", "Timestamp", "Source_Row"], 
+    data = data.sort_values(["Ticker", "Timestamp", "Source_Row"],
         na_position="last").reset_index(drop=True)
 
-    duplicate = data.duplicated(["Item", "Timestamp"],
+    duplicate = data.duplicated(["Ticker", "Timestamp"],
         keep = False) & data["Timestamp"].notna()
     
     numeric = data[list(REQUIRED_COLUMNS[2:])].to_numpy(float)
@@ -187,7 +127,7 @@ def audit_segment_and_add_ofi(raw: pd.DataFrame,
             reasons[index].append(reason)
 
     mark(data["Timestamp"].isna(), "invalid timestamp")
-    mark(data["Item"].isna() | data["Item"].eq(""), "missing item")
+    mark(data["Ticker"].isna() | data["Ticker"].eq(""), "missing item")
     mark(~finite, "missing or non-finite number")
     mark(duplicate, "duplicate item and timestamp")
     mark(finite & ((data["Top_Bid"] <= 0) | (data["Top_Ask"] <= 0)), "non-positive price")
@@ -199,7 +139,7 @@ def audit_segment_and_add_ofi(raw: pd.DataFrame,
     data["Valid"] = data["Rejection_Reasons"].eq("")
     data["Segment"] = pd.Series(pd.NA, index=data.index, dtype="Int64")
 
-    for _, positions in data.groupby("Item", sort=False, dropna=False).indices.items():
+    for _, positions in data.groupby("Ticker", sort=False, dropna=False).indices.items():
         segment = 0
         previous_time = None
         previous_was_valid = False
@@ -232,7 +172,7 @@ def audit_segment_and_add_ofi(raw: pd.DataFrame,
 
     valid["OFI"] = np.nan
 
-    for _, positions in valid.groupby(["Item","Segment"],
+    for _, positions in valid.groupby(["Ticker","Segment"],
         sort=False).indices.items():
         group = valid.loc[positions].sort_values("Timestamp")
         previous = None
@@ -260,8 +200,8 @@ def audit_segment_and_add_ofi(raw: pd.DataFrame,
         "input_rows": len(data),
         "valid_rows": len(valid),
         "rejected_rows": len(rejected),
-        "items": valid["Item"].nunique(),
-        "segments": valid.groupby(["Item", "Segment"]).ngroups,
+        "items": valid["Ticker"].nunique(),
+        "segments": valid.groupby(["Ticker", "Segment"]).ngroups,
         "rejection_reason_counts": reason_counts
     }
 
@@ -290,7 +230,7 @@ def add_future_return(valid: pd.DataFrame, horizon_minutes: float,
 
     horizon_seconds = horizon_minutes * 60
 
-    for _, positions in result.groupby(["Item", "Segment"],
+    for _, positions in result.groupby(["Ticker", "Segment"],
         sort = False).indices.items():
         group = result.loc[positions].sort_values("Timestamp")
         group_positions = group.index.to_numpy()
@@ -389,7 +329,7 @@ def train_and_test(labeled: pd.DataFrame, train_fraction: float) -> tuple[
     predictions: list[pd.DataFrame] = []
     summaries: list[dict] = []
 
-    for item, group in usable.groupby("Item", sort=True):
+    for item, group in usable.groupby("Ticker", sort=True):
         train = group[(group["Timestamp"] < cutoff) & (group["Target_Timestamp"] < cutoff)]
         test = group[group["Timestamp"] >= cutoff].copy()
 
@@ -397,7 +337,7 @@ def train_and_test(labeled: pd.DataFrame, train_fraction: float) -> tuple[
             train["Future_Return_Bps"].to_numpy(float))
         
         if model is None or len(test) < 2:
-            summaries.append({"Item": item,
+            summaries.append({"Ticker": item,
                 "Status": "insufficient varying training or test data", 
                 "Train_Rows": len(train),
                 "Test_Rows": len(test)})
@@ -413,7 +353,7 @@ def train_and_test(labeled: pd.DataFrame, train_fraction: float) -> tuple[
         mean_prediction = test["Predicted_Train_Mean_Bps"].to_numpy(float)
         summaries.append(
             {
-                "Item": item,
+                "Ticker": item,
                 "Train_Rows": len(train),
                 "Test_Rows": len(test),
                 "Train_Last_Target": train["Target_Timestamp"].max(),
@@ -460,7 +400,7 @@ def save_plot(predictions: pd.DataFrame, output: Path) -> None:
         "the optional chart.\n", encoding="utf-8")
         return
 
-    items = sorted(predictions["Item"].unique())
+    items = sorted(predictions["Ticker"].unique())
     columns = 2
     rows = math.ceil(len(items) / columns)
 
@@ -470,7 +410,7 @@ def save_plot(predictions: pd.DataFrame, output: Path) -> None:
         squeeze = False )
 
     for axis, item in zip(axes.flat, items, strict=True):
-        group = predictions[predictions["Item"] == item]
+        group = predictions[predictions["Ticker"] == item]
         actual = group["Future_Return_Bps"]
         predicted = group["Predicted_OFI_Return_Bps"]
 
@@ -513,7 +453,7 @@ def self_test() -> None:
                 "2026-01-01T00:10:00Z", 
                 "2026-01-01T00:11:00Z"]
                 ),
-            "Item": "TEST",
+            "Ticker": "TEST",
              "Top_Bid": [99] * 5,
             "Top_Ask": [101] * 5,
             "Bid_Volume": [10, 15, 16, 20, 21],
