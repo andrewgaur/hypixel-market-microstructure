@@ -12,4 +12,4 @@ results/bazaar/results-v0.3/*
 !results/bazaar/results-v0.3/predictions_vs_actual.png
 !results/bazaar/results-v0.3/results_summary.csv
 
-flight_notes.txt
+data/kalshi/ps1/*
