@@ -234,7 +234,11 @@ def self_test() -> None:
     create intentional collection gap, verify neither OFI nor a future target crosses it.
     """
 
-    assert calculate_ofi(99, 101, 15, 8, 99, 101, 10, 12) == 9
+
+    if calculate_ofi(99, 101, 15, 8, 99, 101, 10, 12) != 9:
+        raise ValueError("warning: OFI self-test incorrectly calculated ofi compared to hand-calculated value\ncheck calculate_ofi() function?")
+
+
     raw = pd.DataFrame(
         {
             "Timestamp": pd.to_datetime(
@@ -249,6 +253,7 @@ def self_test() -> None:
             "Top_Ask": [101] * 5,
             "Bid_Volume": [10, 15, 16, 20, 21],
             "Ask_Volume": [12, 8, 8, 10, 10],
+            "Seconds_Since_Fetch": [None, 60, 60, 480, 60]
         }
     )
 
@@ -257,14 +262,23 @@ def self_test() -> None:
     # not sure why I'm using assert here. update?
     # probably shouldn't be.
 
-    assert rejected.empty
 
-    assert valid["Segment"].tolist() == [1,1,1,2,2]
-    assert math.isnan(valid.loc[3, "OFI"])
+    if not rejected.empty:
+        raise ValueError("warning: self-test data should not contain rejected rows\ncheck analysis_tools.clean_segment_and_ofi?")
+
+    if valid["Segment"].tolist() != [1,1,1,2,2]:
+        raise ValueError(f"warning: self-test segmentation split data unnecessarily:\nsegmentation returned {valid["Segment"].tolist()}, should be [1,1,1,2,2]")
+
+    if not math.isnan(valid.loc[3, "OFI"]):
+        raise ValueError(f"warning: self-test OFI should be undefined for row 3 due to gap\nOFI returned {valid.loc[3, 'OFI']}, should be NaN")
+
 
     labeled = add_future_return(valid, 1, 1)
-    assert pd.isna(labeled.loc[2, "Target_Timestamp"])
+    if not pd.isna(labeled.loc[2, "Target_Timestamp"]):
+        raise ValueError(f"warning: self-test future target should be undefined for row 2 due to gap\nTarget_Timestamp returned {labeled.loc[2, 'Target_Timestamp']}, should be NaN")
 
+
+    # all pass, passed
     print("self-test passed")
 
 
