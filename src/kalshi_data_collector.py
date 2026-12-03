@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import gzip
 from decimal import Decimal
 from uuid import uuid4
-from pathlib import Path
+from pathlib import 
 
 
 """
@@ -220,7 +220,7 @@ while True:
         
 
         # have to avoid failed http responses
-        # otherwise will break with an error when converting to json
+        # otherwise will break with an error when converting
         response.raise_for_status()
         
         

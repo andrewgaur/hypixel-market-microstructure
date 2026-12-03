@@ -36,8 +36,13 @@ def calculate_ofi(
     a higher bid or more size @ unchanged bid adds bid pressure, a lower bid removes it
     a lower ask or more size @ unchanged ask adds ask pressure.
     OFI equals bid-side event minus the ask-side event
+
+
+    if the best bid has increased, the bid event is the new bid volume for that price (increase in pressure)
+    if it decreased, the bid event is the negative of the prev bid volume for the prev price, since that volume has decreased/lost (decrease in pressure)
+    if the bid price is unchanged, the bid event is the change in volume at that price (increase or decrease in pressure)
     """
-    
+
     if bid > previous_bid:
         bid_event = bid_volume
     elif bid < previous_bid:
@@ -258,9 +263,6 @@ def self_test() -> None:
     )
 
     valid, rejected, _ = clean_segment_and_ofi(raw, 90)
-
-    # not sure why I'm using assert here. update?
-    # probably shouldn't be.
 
 
     if not rejected.empty:
